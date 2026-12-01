@@ -30,6 +30,9 @@ const (
 	ECDSAWithSHA256
 	ECDSAWithSHA384
 	ECDSAWithSHA512
+	// MLDSA44 is pure ML-DSA-44 (FIPS 204). It is not supported for signing
+	// and verification yet.
+	MLDSA44
 )
 
 type SignatureAlgorithm int
