@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/scionproto/scion/pkg/addr"
+	"github.com/scionproto/scion/pkg/scrypto/algo"
 	"github.com/scionproto/scion/pkg/scrypto/cppki"
 )
 
@@ -47,7 +48,7 @@ func TestTRCValidateInvariant(t *testing.T) {
 		"invalid version": {
 			trc: func() *cppki.TRC {
 				trc := newBaseTRC(t)
-				trc.Version = 2
+				trc.Version = 3
 				return trc
 			},
 			err: cppki.ErrInvalidTRCVersion,
@@ -79,10 +80,39 @@ func TestTRCValidateInvariant(t *testing.T) {
 		"votes on base": {
 			trc: func() *cppki.TRC {
 				trc := newBaseTRC(t)
-				trc.Votes = []int{1}
+				trc.Votes = [][]int{{1}}
 				return trc
 			},
 			err: cppki.ErrVotesOnBaseTRC,
+		},
+		"v1 vote with two indices": {
+			trc: func() *cppki.TRC {
+				trc := newBaseTRC(t)
+				trc.ID.Serial = 2
+				trc.Votes = [][]int{{1, 2}}
+				return trc
+			},
+			err: cppki.ErrInvalidVote,
+		},
+		"v2 empty vote": {
+			trc: func() *cppki.TRC {
+				trc := newBaseTRC(t)
+				trc.Version = 2
+				trc.ID.Serial = 2
+				trc.Votes = [][]int{{}}
+				return trc
+			},
+			err: cppki.ErrInvalidVote,
+		},
+		"signature algorithms in v1": {
+			trc: func() *cppki.TRC {
+				trc := newBaseTRC(t)
+				alg, err := cppki.NewTRCSignatureAlgorithm(algo.ECDSAP256)
+				require.NoError(t, err)
+				trc.SignatureAlgorithms = []cppki.TRCSignatureAlgorithm{alg}
+				return trc
+			},
+			err: cppki.ErrSignatureAlgorithmsInV1,
 		},
 		"quorum outside range": {
 			trc: func() *cppki.TRC {
@@ -234,7 +264,7 @@ func TestTRCValidateUpdate(t *testing.T) {
 			TRCs: func(t *testing.T) (*cppki.TRC, *cppki.TRC) {
 				pred := loadTRC(t, "./testdata/ISD1-B1-S1.trc")
 				succ := loadTRC(t, "./testdata/ISD1-B1-S2.trc")
-				succ.TRC.Votes = []int{Regular110, Regular120}
+				succ.TRC.Votes = [][]int{{Regular110}, {Regular120}}
 				return &pred.TRC, &succ.TRC
 			},
 			Update: func(t *testing.T) cppki.Update {
@@ -305,7 +335,7 @@ func TestTRCValidateUpdate(t *testing.T) {
 			TRCs: func(t *testing.T) (*cppki.TRC, *cppki.TRC) {
 				pred := loadTRC(t, "./testdata/ISD1-B1-S1.trc")
 				succ := loadTRC(t, "./testdata/ISD1-B1-S2.trc")
-				succ.TRC.Votes = []int{Sensitive110, Sensitive120, Sensitive130}
+				succ.TRC.Votes = [][]int{{Sensitive110}, {Sensitive120}, {Sensitive130}}
 				return &pred.TRC, &succ.TRC
 			},
 			Update: func(t *testing.T) cppki.Update {
@@ -325,7 +355,7 @@ func TestTRCValidateUpdate(t *testing.T) {
 			TRCs: func(t *testing.T) (*cppki.TRC, *cppki.TRC) {
 				pred := loadTRC(t, "./testdata/ISD1-B1-S1.trc")
 				succ := loadTRC(t, "./testdata/ISD1-B1-S2.trc")
-				succ.TRC.Votes = []int{Sensitive120, Sensitive130}
+				succ.TRC.Votes = [][]int{{Sensitive120}, {Sensitive130}}
 				succ.TRC.Certificates[Sensitive110].Raw[0] ^= 0xFF
 				succ.TRC.Certificates[Regular110].Raw[0] ^= 0xFF
 				succ.TRC.Quorum = 3
@@ -428,7 +458,7 @@ func TestTRCValidateUpdate(t *testing.T) {
 			TRCs: func(t *testing.T) (*cppki.TRC, *cppki.TRC) {
 				pred := loadTRC(t, "./testdata/ISD1-B1-S1.trc")
 				succ := loadTRC(t, "./testdata/ISD1-B1-S2.trc")
-				succ.TRC.Votes = []int{1}
+				succ.TRC.Votes = [][]int{{1}}
 				return &pred.TRC, &succ.TRC
 			},
 			Update: func(t *testing.T) cppki.Update {
@@ -603,7 +633,7 @@ func TestTRCValidateUpdate(t *testing.T) {
 				pred := loadTRC(t, "./testdata/ISD1-B1-S1.trc")
 				succ := loadTRC(t, "./testdata/ISD1-B1-S2.trc")
 				succ.TRC.Certificates[Regular110].Raw[0] ^= 0xFF
-				succ.TRC.Votes = []int{4, 7}
+				succ.TRC.Votes = [][]int{{4}, {7}}
 				return &pred.TRC, &succ.TRC
 			},
 			Update: func(t *testing.T) cppki.Update {
@@ -615,7 +645,7 @@ func TestTRCValidateUpdate(t *testing.T) {
 			TRCs: func(t *testing.T) (*cppki.TRC, *cppki.TRC) {
 				pred := loadTRC(t, "./testdata/ISD1-B1-S1.trc")
 				succ := loadTRC(t, "./testdata/ISD1-B1-S2.trc")
-				succ.TRC.Votes = append(succ.TRC.Votes, 0)
+				succ.TRC.Votes = append(succ.TRC.Votes, []int{0})
 				return &pred.TRC, &succ.TRC
 			},
 			Update: func(t *testing.T) cppki.Update {
@@ -627,7 +657,7 @@ func TestTRCValidateUpdate(t *testing.T) {
 			TRCs: func(t *testing.T) (*cppki.TRC, *cppki.TRC) {
 				pred := loadTRC(t, "./testdata/ISD1-B1-S1.trc")
 				succ := loadTRC(t, "./testdata/ISD1-B1-S2.trc")
-				succ.TRC.Votes = []int{0, 3, 6, 2}
+				succ.TRC.Votes = [][]int{{0}, {3}, {6}, {2}}
 				return &pred.TRC, &succ.TRC
 			},
 			Update: func(t *testing.T) cppki.Update {

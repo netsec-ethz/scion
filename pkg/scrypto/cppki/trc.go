@@ -17,17 +17,23 @@ package cppki
 import (
 	"bytes"
 	"crypto/x509"
+	"encoding/asn1"
 	"fmt"
 	"sort"
 	"time"
 
 	"github.com/scionproto/scion/pkg/addr"
 	"github.com/scionproto/scion/pkg/private/serrors"
+	"github.com/scionproto/scion/pkg/scrypto/algo"
 )
 
 var (
 	// ErrInvalidTRCVersion indicates an invalid TRC version.
 	ErrInvalidTRCVersion = serrors.New("invalid TRC version")
+	// ErrInvalidVote indicates a vote with a wrong number of indices.
+	ErrInvalidVote = serrors.New("invalid vote")
+	// ErrSignatureAlgorithmsInV1 indicates signature algorithms in a v1 TRC.
+	ErrSignatureAlgorithmsInV1 = serrors.New("signature algorithms in v1 TRC")
 	// ErrInvalidID indicates an invalid TRC ID.
 	ErrInvalidID = serrors.New("invalid ID")
 	// ErrGracePeriodNonZero indicates the grace period is non-zero in a
@@ -81,6 +87,10 @@ func (u UpdateType) String() string {
 }
 
 // TRC is the TRC payload.
+//
+// Each vote in Votes holds indices into the certificates of the predecessor:
+// one index in a v1 TRC, and one index per signature algorithm of the
+// predecessor in a v2 TRC.
 type TRC struct {
 	// Raw contains the complete ASN.1 DER content.
 	Raw []byte
@@ -93,19 +103,53 @@ type TRC struct {
 	Validity          Validity
 	GracePeriod       time.Duration
 	NoTrustReset      bool
-	Votes             []int
+	Votes             [][]int
 	Quorum            int
 	CoreASes          []addr.AS
 	AuthoritativeASes []addr.AS
 	Description       string
 	Certificates      []*x509.Certificate
+	// SignatureAlgorithms lists the signature algorithms of a v2 TRC. It is
+	// empty in a v1 TRC.
+	SignatureAlgorithms []TRCSignatureAlgorithm
+}
+
+// TRCSignatureAlgorithm is an entry of the signature algorithms of a v2 TRC.
+type TRCSignatureAlgorithm struct {
+	// Name is the name of the algorithm, as written in the TRC.
+	Name string
+	// RawKeyAlgorithm is the DER encoding of the AlgorithmIdentifier of the
+	// subject public keys that use this algorithm.
+	RawKeyAlgorithm []byte
+	// Algorithm is the algorithm of the registry with this key
+	// AlgorithmIdentifier, or algo.Unknown if there is none.
+	Algorithm algo.Algorithm
+}
+
+// NewTRCSignatureAlgorithm returns the TRC entry for an algorithm of the
+// registry.
+func NewTRCSignatureAlgorithm(a algo.Algorithm) (TRCSignatureAlgorithm, error) {
+	ai := a.KeyAlgorithm()
+	if ai.Algorithm == nil {
+		return TRCSignatureAlgorithm{}, serrors.New("unknown algorithm", "algorithm", a)
+	}
+	raw, err := asn1.Marshal(ai)
+	if err != nil {
+		return TRCSignatureAlgorithm{}, serrors.Wrap("encoding key algorithm", err)
+	}
+	return TRCSignatureAlgorithm{Name: a.String(), RawKeyAlgorithm: raw, Algorithm: a}, nil
 }
 
 // Validate validates the payload. This does not include validation of TRC
 // update restrictions.
 func (trc *TRC) Validate() error {
-	if trc.Version != 1 {
-		return serrors.JoinNoStack(ErrInvalidTRCVersion, nil, "expected", 1, "actual", trc.Version)
+	if trc.Version != 1 && trc.Version != 2 {
+		return serrors.JoinNoStack(ErrInvalidTRCVersion, nil,
+			"supported", []int{1, 2}, "actual", trc.Version)
+	}
+	if trc.Version == 1 && len(trc.SignatureAlgorithms) != 0 {
+		return serrors.JoinNoStack(ErrSignatureAlgorithmsInV1, nil,
+			"signature_algorithms", len(trc.SignatureAlgorithms))
 	}
 	if err := trc.ID.Validate(); err != nil {
 		return serrors.JoinNoStack(ErrInvalidID, err)
@@ -118,6 +162,11 @@ func (trc *TRC) Validate() error {
 	}
 	if trc.ID.IsBase() && len(trc.Votes) != 0 {
 		return serrors.JoinNoStack(ErrVotesOnBaseTRC, nil, "votes", len(trc.Votes))
+	}
+	for i, vote := range trc.Votes {
+		if len(vote) == 0 || (trc.Version == 1 && len(vote) != 1) {
+			return serrors.JoinNoStack(ErrInvalidVote, nil, "vote", i, "indices", len(vote))
+		}
 	}
 	if trc.Quorum == 0 || trc.Quorum > 255 {
 		return serrors.JoinNoStack(ErrInvalidQuorumSize, nil, "voting_quorum", trc.Quorum)
@@ -244,7 +293,8 @@ func (trc *TRC) IsZero() bool {
 		len(trc.CoreASes) == 0 &&
 		len(trc.AuthoritativeASes) == 0 &&
 		trc.Description == "" &&
-		len(trc.Certificates) == 0
+		len(trc.Certificates) == 0 &&
+		len(trc.SignatureAlgorithms) == 0
 }
 
 // ValidateUpdate validates if this TRC is a valid successor TRC to the provided
@@ -288,7 +338,7 @@ func (trc *TRC) ValidateUpdate(predecessor *TRC) (Update, error) {
 	// All votes in a regular update must be cast with a regular voting
 	// certificate from the predecessor TRC. Otherwise, this is a sensitive
 	// update.
-	if _, ok := predCerts.Regular[trc.Votes[0]]; !ok {
+	if _, ok := predCerts.Regular[trc.Votes[0][0]]; !ok {
 		votes, err := trc.validateSensitive(predCerts)
 		if err != nil {
 			return Update{}, serrors.Wrap("validating sensitive update", err)
@@ -313,12 +363,15 @@ func (trc *TRC) ValidateUpdate(predecessor *TRC) (Update, error) {
 
 func (trc *TRC) validateSensitive(predCerts classified) ([]*x509.Certificate, error) {
 	voters := make([]*x509.Certificate, 0, len(trc.Votes))
-	for _, predIdx := range trc.Votes {
-		cert, ok := predCerts.Sensitive[predIdx]
-		if !ok {
-			return nil, serrors.New("vote by non-sensitive voter", "predecessor_index", predIdx)
+	for _, vote := range trc.Votes {
+		for _, predIdx := range vote {
+			cert, ok := predCerts.Sensitive[predIdx]
+			if !ok {
+				return nil, serrors.New("vote by non-sensitive voter",
+					"predecessor_index", predIdx)
+			}
+			voters = append(voters, cert)
 		}
-		voters = append(voters, cert)
 	}
 	return voters, nil
 }
@@ -389,13 +442,16 @@ func (trc *TRC) validateRegular(predecessor *TRC, predCerts, thisCerts classifie
 		}
 	}
 	voters := make([]*x509.Certificate, 0, len(trc.Votes))
-	for _, predIdx := range trc.Votes {
-		cert, ok := predCerts.Regular[predIdx]
-		if !ok {
-			return nil, nil, serrors.New("vote by non-regular voter", "predecessor_index", predIdx)
+	for _, vote := range trc.Votes {
+		for _, predIdx := range vote {
+			cert, ok := predCerts.Regular[predIdx]
+			if !ok {
+				return nil, nil, serrors.New("vote by non-regular voter",
+					"predecessor_index", predIdx)
+			}
+			voters = append(voters, cert)
+			delete(expectedVotes, predIdx)
 		}
-		voters = append(voters, cert)
-		delete(expectedVotes, predIdx)
 	}
 	if len(expectedVotes) != 0 {
 		names := make([]string, 0, len(expectedVotes))

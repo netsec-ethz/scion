@@ -184,7 +184,9 @@ func (h *humanTRC) setTRC(trc cppki.TRC) error {
 	h.Validity.NotBefore = trc.Validity.NotBefore
 	h.Validity.NotAfter = trc.Validity.NotAfter
 	h.NoTrustReset = trc.NoTrustReset
-	h.Votes = trc.Votes
+	for _, vote := range trc.Votes {
+		h.Votes = append(h.Votes, vote...)
+	}
 	h.Quorum = trc.Quorum
 	h.CoreASes = trc.CoreASes
 	h.AuthoritativeASes = trc.AuthoritativeASes

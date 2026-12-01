@@ -140,7 +140,7 @@ func extendTRC(now time.Time, out outConfig, predecessor cppki.SignedTRC) error 
 
 	signers := map[*x509.Certificate]crypto.Signer{}
 	var include []*x509.Certificate
-	var votes []int
+	var votes [][]int
 	for i, cert := range predecessor.TRC.Certificates {
 		t, err := cppki.ValidateCert(cert)
 		if err != nil {
@@ -166,7 +166,7 @@ func extendTRC(now time.Time, out outConfig, predecessor cppki.SignedTRC) error 
 			}
 			// Cast vote and show proof of possession.
 			signers[cert] = key
-			votes = append(votes, i)
+			votes = append(votes, []int{i})
 			signers[extended] = key
 			include = append(include, extended)
 		case cppki.Root:
@@ -215,7 +215,7 @@ func extendTRC(now time.Time, out outConfig, predecessor cppki.SignedTRC) error 
 func resignTRC(now time.Time, out outConfig, predecessor cppki.SignedTRC) error {
 	signers := map[*x509.Certificate]crypto.Signer{}
 	var include []*x509.Certificate
-	var votes []int
+	var votes [][]int
 	for i, cert := range predecessor.TRC.Certificates {
 		t, err := cppki.ValidateCert(cert)
 		if err != nil {
@@ -231,7 +231,7 @@ func resignTRC(now time.Time, out outConfig, predecessor cppki.SignedTRC) error 
 				return serrors.Wrap("searching key", err, "isd_as", ia, "type", t)
 			}
 			signers[cert] = key
-			votes = append(votes, i)
+			votes = append(votes, []int{i})
 		}
 		include = append(include, cert)
 	}
@@ -271,7 +271,7 @@ func regenTRC(now time.Time, out outConfig, predecessor cppki.SignedTRC) error {
 
 	signers := map[*x509.Certificate]crypto.Signer{}
 	var include []*x509.Certificate
-	var votes []int
+	var votes [][]int
 	for i, cert := range predecessor.TRC.Certificates {
 		ia, err := cppki.ExtractIA(cert.Subject)
 		if err != nil {
@@ -302,7 +302,7 @@ func regenTRC(now time.Time, out outConfig, predecessor cppki.SignedTRC) error {
 			}
 			// Cast vote and show proof of possession.
 			signers[cert] = key
-			votes = append(votes, i)
+			votes = append(votes, []int{i})
 			signers[newCert] = newKey
 			include = append(include, newCert)
 		case cppki.Regular:

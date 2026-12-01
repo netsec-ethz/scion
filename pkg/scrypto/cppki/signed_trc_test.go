@@ -232,7 +232,7 @@ func TestTRCVerifyBase(t *testing.T) {
 		"invalid TRC payload": {
 			SignedTRC: func(t *testing.T) cppki.SignedTRC {
 				signed := loadSignedTRC(t)
-				signed.TRC.Version = 2
+				signed.TRC.Version = 3
 				return signed
 			},
 			ErrAssertion: assert.Error,

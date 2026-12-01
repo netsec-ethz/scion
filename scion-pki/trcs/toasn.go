@@ -29,6 +29,10 @@ func CreatePayload(cfg conf.TRC, pred *cppki.TRC) (*cppki.TRC, error) {
 		return nil, err
 	}
 
+	var votes [][]int
+	for _, vote := range cfg.Votes {
+		votes = append(votes, []int{vote})
+	}
 	v := cfg.Validity.Eval(time.Now())
 	trc := &cppki.TRC{
 		Version: 1,
@@ -45,7 +49,7 @@ func CreatePayload(cfg conf.TRC, pred *cppki.TRC) (*cppki.TRC, error) {
 			return cfg.GracePeriod.Duration
 		}(),
 		NoTrustReset:      cfg.NoTrustReset,
-		Votes:             cfg.Votes,
+		Votes:             votes,
 		Quorum:            int(cfg.VotingQuorum),
 		CoreASes:          cfg.CoreASes,
 		AuthoritativeASes: cfg.AuthoritativeASes,
