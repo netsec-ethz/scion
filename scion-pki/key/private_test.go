@@ -74,6 +74,10 @@ func TestNewPrivateCmd(t *testing.T) {
 			Args:         []string{"--curve", "p-521", dir + "/p-521.key"},
 			ErrAssertion: assert.NoError,
 		},
+		"ml-dsa-44": {
+			Args:         []string{"--curve", "ML-DSA-44", dir + "/ml-dsa-44.key"},
+			ErrAssertion: assert.NoError,
+		},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {

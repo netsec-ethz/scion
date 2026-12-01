@@ -16,6 +16,7 @@ Synopsis
 'private' generates a PEM encoded private key at the specified location.
 
 The contents are the private key in PKCS #8 ASN.1 DER format.
+ML-DSA private keys are stored in the seed-only format.
 
 
 ::
@@ -29,13 +30,14 @@ Examples
 
     scion-pki key private cp-as.key
     scion-pki key private --curve P-384 cp-as.key
+    scion-pki key private --curve ML-DSA-44 cp-as.key
 
 Options
 ~~~~~~~
 
 ::
 
-      --curve string   The elliptic curve to use (P-256|P-384|P-521) (default "P-256")
+      --curve string   The elliptic curve or key algorithm to use (P-256|P-384|P-521|ML-DSA-44) (default "P-256")
       --force          Force overwritting existing private key
   -h, --help           help for private
 

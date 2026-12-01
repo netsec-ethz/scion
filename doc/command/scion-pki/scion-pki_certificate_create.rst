@@ -29,7 +29,8 @@ chain is desired, specify the \--bundle flag.
 
 A fresh key is created in the provided <key-file>, unless the \--key flag is set.
 If the \--key flag is set, an existing private key is used and the <key-file> is
-ignored.
+ignored. The algorithm of the fresh key is selected with the \--curve flag
+(ECDSA with P-256 by default, or ML-DSA-44).
 
 The \--ca and \--ca-key flags are required if a AS certificate or CA certificate
 is being created. Otherwise, they are not allowed.
@@ -109,7 +110,7 @@ Options
       --ca-kms string        The uri to configure a Cloud KMS or an HSM used for signing the certificate.
       --common-name string   The common name that replaces the common name in the subject template
       --csr                  Generate a certificate signing request instead of a certificate
-      --curve string         The elliptic curve to use (P-256|P-384|P-521) (default "P-256")
+      --curve string         The elliptic curve or key algorithm to use (P-256|P-384|P-521|ML-DSA-44) (default "P-256")
       --eku strings          Additionally add extended key usages (ASN1 Object Identifier)
       --eku-any              Additionally add ExtKeyUsageAny
       --force                Force overwriting existing files

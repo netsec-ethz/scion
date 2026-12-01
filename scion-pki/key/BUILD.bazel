@@ -31,6 +31,7 @@ go_test(
     name = "go_default_test",
     srcs = [
         "fingerprint_test.go",
+        "mldsa_test.go",
         "private_test.go",
         "public_test.go",
         "symmetric_test.go",
@@ -38,7 +39,9 @@ go_test(
     data = glob(["testdata/**"]),
     deps = [
         ":go_default_library",
+        "//pkg/scrypto/cppki:go_default_library",
         "//private/app/command:go_default_library",
+        "@com_github_spf13_cobra//:go_default_library",
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
     ],

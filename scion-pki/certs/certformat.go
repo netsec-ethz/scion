@@ -28,6 +28,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/asn1"
@@ -211,6 +212,9 @@ func getPublicKeyAlgorithm(algorithm x509.PublicKeyAlgorithm, key any) string {
 		params = strconv.Itoa(pk.Size() * 8)
 	case ed25519.PublicKey:
 		params = strconv.Itoa(len(pk) * 8)
+	case *mldsa.PublicKey:
+		// The parameter set name already contains the algorithm, e.g., ML-DSA-44.
+		return pk.Parameters().String()
 	default:
 		params = "unknown"
 	}

@@ -200,7 +200,8 @@ chain is desired, specify the \--bundle flag.
 
 A fresh key is created in the provided <key-file>, unless the \--key flag is set.
 If the \--key flag is set, an existing private key is used and the <key-file> is
-ignored.
+ignored. The algorithm of the fresh key is selected with the \--curve flag
+(ECDSA with P-256 by default, or ML-DSA-44).
 
 The \--ca and \--ca-key flags are required if a AS certificate or CA certificate
 is being created. Otherwise, they are not allowed.
@@ -408,7 +409,7 @@ offset from the current time.`,
 		"The path to the existing private key to use instead of creating a new one",
 	)
 	cmd.Flags().StringVar(&flags.curve, "curve", "P-256",
-		"The elliptic curve to use (P-256|P-384|P-521)",
+		"The elliptic curve or key algorithm to use (P-256|P-384|P-521|ML-DSA-44)",
 	)
 	cmd.Flags().BoolVar(&flags.bundle, "bundle", false,
 		"Bundle the certificate with the issuer certificate as a certificate chain",

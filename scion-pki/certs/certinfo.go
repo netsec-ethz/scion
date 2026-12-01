@@ -27,6 +27,7 @@
 //  - change package to certs
 //  - make all public functions private
 //  - drop dsa support
+//  - add ML-DSA support
 
 package certs
 
@@ -34,6 +35,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -261,6 +263,24 @@ func printSubjectInformation(subj *pkix.Name, pkAlgo x509.PublicKeyAlgorithm, pk
 			buf.WriteString("\n")
 		} else {
 			return errors.New("certinfo: Expected ed25519.PublicKey for type x509.ED25519")
+		}
+	case x509.MLDSA:
+		buf.WriteString("ML-DSA\n")
+		if mldsaKey, ok := pk.(*mldsa.PublicKey); ok {
+			bytes := mldsaKey.Bytes()
+			fmt.Fprintf(buf, "%16sPublic-Key: (%d bit)", "", len(bytes)*8)
+			for i, b := range bytes {
+				if (i % 15) == 0 {
+					fmt.Fprintf(buf, "\n%20s", "")
+				}
+				fmt.Fprintf(buf, "%02x", b)
+				if i != len(bytes)-1 {
+					buf.WriteString(":")
+				}
+			}
+			fmt.Fprintf(buf, "\n%16sParameter Set: %s\n", "", mldsaKey.Parameters())
+		} else {
+			return errors.New("certinfo: Expected mldsa.PublicKey for type x509.MLDSA")
 		}
 	default:
 		return errors.New("certinfo: Unknown public key type")
