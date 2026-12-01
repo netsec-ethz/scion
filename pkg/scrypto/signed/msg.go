@@ -17,6 +17,7 @@ package signed
 import (
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -127,6 +128,11 @@ func Verify(signed *cryptopb.SignedMessage, key crypto.PublicKey,
 		if !ecdsa.VerifyASN1(pub, input, signed.Signature) {
 			return nil, errors.New("ECDSA verification failure")
 		}
+	case *mldsa.PublicKey:
+		// Pure ML-DSA with an empty context string.
+		if err := mldsa.Verify(pub, input, signed.Signature, nil); err != nil {
+			return nil, serrors.Wrap("ML-DSA verification failure", err)
+		}
 	default:
 		return nil, serrors.New("public key algorithm not implemented")
 	}
@@ -166,11 +172,20 @@ func checkPubKeyAlgo(signAlgo SignatureAlgorithm, pubKey crypto.PublicKey) error
 	if !ok {
 		return serrors.New("unsupported signature algorithm", "signature_algorithm", signAlgo)
 	}
-	switch pubKey.(type) {
+	switch pub := pubKey.(type) {
 	case *ecdsa.PublicKey:
 		if d.pubKeyAlgo != pkECDSA {
 			return serrors.New("signature algorithm is incompatible with key",
 				"signature_algorithm", signAlgo, "public_key_algorithm", "ECDSA")
+		}
+		return nil
+	case *mldsa.PublicKey:
+		if d.pubKeyAlgo != pkMLDSA {
+			return serrors.New("signature algorithm is incompatible with key",
+				"signature_algorithm", signAlgo, "public_key_algorithm", "ML-DSA")
+		}
+		if pub.Parameters() != mldsa.MLDSA44() {
+			return serrors.New("unsupported ML-DSA parameters", "parameters", pub.Parameters())
 		}
 		return nil
 	default:

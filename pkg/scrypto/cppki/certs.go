@@ -64,6 +64,7 @@ var (
 		x509.ECDSAWithSHA256,
 		x509.ECDSAWithSHA384,
 		x509.ECDSAWithSHA512,
+		x509.MLDSA44,
 	}
 )
 

@@ -73,6 +73,9 @@ var (
 	SignatureAlgorithmECDSAWithSHA384 = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 3}
 	SignatureAlgorithmECDSAWithSHA512 = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 4}
 	SignatureAlgorithmISOSHA1WithRSA  = asn1.ObjectIdentifier{1, 3, 14, 3, 2, 29}
+	// SignatureAlgorithmMLDSA44 is id-ml-dsa-44 (RFC 9881, RFC 9882). It identifies
+	// both the ML-DSA-44 public key algorithm and the ML-DSA-44 signature algorithm.
+	SignatureAlgorithmMLDSA44 = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 17}
 )
 
 // X.509v3 exetension identifiers.
@@ -159,6 +162,7 @@ var SignatureAlgorithmToX509SignatureAlgorithm = map[string]x509.SignatureAlgori
 	SignatureAlgorithmECDSAWithSHA384.String(): x509.ECDSAWithSHA384,
 	SignatureAlgorithmECDSAWithSHA512.String(): x509.ECDSAWithSHA512,
 	SignatureAlgorithmDSAWithSHA1.String():     x509.DSAWithSHA1,
+	SignatureAlgorithmMLDSA44.String():         x509.MLDSA44,
 }
 
 // X509PublicKeyAndDigestAlgorithmToSignatureAlgorithm maps X509 public key and
@@ -176,5 +180,10 @@ var X509PublicKeyAndDigestAlgorithmToSignatureAlgorithm = map[x509.PublicKeyAlgo
 		DigestAlgorithmSHA256.String(): SignatureAlgorithmECDSAWithSHA256,
 		DigestAlgorithmSHA384.String(): SignatureAlgorithmECDSAWithSHA384,
 		DigestAlgorithmSHA512.String(): SignatureAlgorithmECDSAWithSHA512,
+	},
+	// The key algorithm does not tell the ML-DSA parameter set. The callers
+	// only sign with ML-DSA-44 keys (see the algorithm registry).
+	x509.MLDSA: {
+		DigestAlgorithmSHA512.String(): SignatureAlgorithmMLDSA44,
 	},
 }

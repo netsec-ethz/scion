@@ -9,18 +9,24 @@ go_library(
     ],
     importpath = "github.com/scionproto/scion/pkg/scrypto/cms/protocol",
     visibility = ["//visibility:public"],
-    deps = ["//pkg/scrypto/cms/oid:go_default_library"],
+    deps = [
+        "//pkg/scrypto/algo:go_default_library",
+        "//pkg/scrypto/cms/oid:go_default_library",
+    ],
 )
 
 go_test(
     name = "go_default_test",
     srcs = [
         "any_set_test.go",
+        "mldsa_test.go",
         "protocol_test.go",
     ],
     embed = [":go_default_library"],
     deps = [
         "//pkg/scrypto/cms/oid:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@org_golang_x_crypto//pkcs12:go_default_library",
     ],
 )

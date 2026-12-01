@@ -19,8 +19,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"testing"
 	"time"
 
@@ -38,6 +42,8 @@ func TestCAPolicyCreateChain(t *testing.T) {
 		PublicKey: chain[0].PublicKey,
 	}
 	p256, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	mldsa44, err := mldsa.GenerateKey(mldsa.MLDSA44())
 	require.NoError(t, err)
 
 	testCases := map[string]struct {
@@ -84,6 +90,31 @@ func TestCAPolicyCreateChain(t *testing.T) {
 			ForceECDSAWithSHA512:  true,
 			ExpectedSignatureAlgo: x509.ECDSAWithSHA512,
 			ErrAssertion:          assert.NoError,
+		},
+		"valid ml-dsa-44": {
+			CSR:                   func(t *testing.T) *x509.CertificateRequest { return &csr },
+			Signer:                func(t *testing.T) crypto.Signer { return mldsa44 },
+			Validity:              chain[0].NotAfter.Sub(chain[0].NotBefore),
+			ExpectedSignatureAlgo: x509.MLDSA44,
+			ErrAssertion:          assert.NoError,
+		},
+		"valid ml-dsa-44 legacy flag ignored": {
+			CSR:                   func(t *testing.T) *x509.CertificateRequest { return &csr },
+			Signer:                func(t *testing.T) crypto.Signer { return mldsa44 },
+			Validity:              chain[0].NotAfter.Sub(chain[0].NotBefore),
+			ForceECDSAWithSHA512:  true,
+			ExpectedSignatureAlgo: x509.MLDSA44,
+			ErrAssertion:          assert.NoError,
+		},
+		"unsupported signer ml-dsa-65": {
+			CSR: func(t *testing.T) *x509.CertificateRequest { return &csr },
+			Signer: func(t *testing.T) crypto.Signer {
+				priv, err := mldsa.GenerateKey(mldsa.MLDSA65())
+				require.NoError(t, err)
+				return priv
+			},
+			Validity:     chain[0].NotAfter.Sub(chain[0].NotBefore),
+			ErrAssertion: assert.Error,
 		},
 		"validity not covered": {
 			CSR:          func(t *testing.T) *x509.CertificateRequest { return &csr },
@@ -157,4 +188,20 @@ func TestSubjectKeyID(t *testing.T) {
 	skid, err := cppki.SubjectKeyID(chain[0].PublicKey.(crypto.PublicKey))
 	require.NoError(t, err)
 	assert.Equal(t, chain[0].SubjectKeyId, skid)
+
+	// ML-DSA: SHA-1 of the subjectPublicKey bit string (RFC 5280, method 1).
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	spki, err := x509.MarshalPKIXPublicKey(priv.Public())
+	require.NoError(t, err)
+	var parsed struct {
+		Algorithm        pkix.AlgorithmIdentifier
+		SubjectPublicKey asn1.BitString
+	}
+	_, err = asn1.Unmarshal(spki, &parsed)
+	require.NoError(t, err)
+	expected := sha1.Sum(parsed.SubjectPublicKey.Bytes)
+	skid, err = cppki.SubjectKeyID(priv.Public())
+	require.NoError(t, err)
+	assert.Equal(t, expected[:], skid)
 }

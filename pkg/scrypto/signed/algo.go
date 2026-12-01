@@ -18,6 +18,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"fmt"
 
 	"github.com/scionproto/scion/pkg/private/serrors"
@@ -30,8 +31,8 @@ const (
 	ECDSAWithSHA256
 	ECDSAWithSHA384
 	ECDSAWithSHA512
-	// MLDSA44 is pure ML-DSA-44 (FIPS 204). It is not supported for signing
-	// and verification yet.
+	// MLDSA44 is pure ML-DSA-44 (FIPS 204) with an empty context string. The
+	// signature input is signed directly, without pre-hashing.
 	MLDSA44
 )
 
@@ -52,6 +53,13 @@ func SelectSignatureAlgorithm(pub crypto.PublicKey) (SignatureAlgorithm, error) 
 		default:
 			return 0, serrors.New("ecdsa: unsupported curve", "curve", p.Curve)
 		}
+	case *mldsa.PublicKey:
+		switch p.Parameters() {
+		case mldsa.MLDSA44():
+			return MLDSA44, nil
+		default:
+			return 0, serrors.New("mldsa: unsupported parameters", "parameters", p.Parameters())
+		}
 	default:
 		return 0, serrors.New("unsupported public key algorithm", "type", fmt.Sprintf("%T", pub))
 	}
@@ -65,6 +73,8 @@ func signatureAlgorithmFromPB(a pbcrypto.SignatureAlgorithm) SignatureAlgorithm 
 		return ECDSAWithSHA384
 	case pbcrypto.SignatureAlgorithm_SIGNATURE_ALGORITHM_ECDSA_WITH_SHA512:
 		return ECDSAWithSHA512
+	case pbcrypto.SignatureAlgorithm_SIGNATURE_ALGORITHM_ML_DSA_44:
+		return MLDSA44
 	default:
 		return UnknownSignatureAlgorithm
 	}
@@ -78,6 +88,8 @@ func (a SignatureAlgorithm) toPB() pbcrypto.SignatureAlgorithm {
 		return pbcrypto.SignatureAlgorithm_SIGNATURE_ALGORITHM_ECDSA_WITH_SHA384
 	case ECDSAWithSHA512:
 		return pbcrypto.SignatureAlgorithm_SIGNATURE_ALGORITHM_ECDSA_WITH_SHA512
+	case MLDSA44:
+		return pbcrypto.SignatureAlgorithm_SIGNATURE_ALGORITHM_ML_DSA_44
 	default:
 		return pbcrypto.SignatureAlgorithm_SIGNATURE_ALGORITHM_UNSPECIFIED
 	}
@@ -86,6 +98,7 @@ func (a SignatureAlgorithm) toPB() pbcrypto.SignatureAlgorithm {
 const (
 	unknownPublicKeyAlgorithm publicKeyAlgorithm = iota //nolint:golint,deadcode,varcheck
 	pkECDSA
+	pkMLDSA
 )
 
 type publicKeyAlgorithm int
@@ -98,6 +111,8 @@ var signatureAlgorithmDetails = map[SignatureAlgorithm]struct {
 	ECDSAWithSHA256: {name: "ECDSA-SHA256", pubKeyAlgo: pkECDSA, hash: crypto.SHA256},
 	ECDSAWithSHA384: {name: "ECDSA-SHA384", pubKeyAlgo: pkECDSA, hash: crypto.SHA384},
 	ECDSAWithSHA512: {name: "ECDSA-SHA512", pubKeyAlgo: pkECDSA, hash: crypto.SHA512},
+	// ML-DSA signs the signature input directly, without pre-hashing.
+	MLDSA44: {name: "ML-DSA-44", pubKeyAlgo: pkMLDSA, hash: 0},
 }
 
 func (a SignatureAlgorithm) String() string {

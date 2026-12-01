@@ -19,6 +19,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -81,6 +82,56 @@ func TestSign(t *testing.T) {
 				VerificationKeyID:  []byte("some key id"),
 			},
 			ErrAssertion: assert.NoError,
+		},
+		"MLDSA44": {
+			Signer: func(t *testing.T) crypto.Signer {
+				priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+				require.NoError(t, err)
+				return priv
+			},
+			Header: signed.Header{
+				SignatureAlgorithm: signed.MLDSA44,
+				Metadata:           []byte("some metadata"),
+				Timestamp:          time.Now().UTC(),
+				VerificationKeyID:  []byte("some key id"),
+			},
+			ErrAssertion: assert.NoError,
+		},
+		"MLDSA44 with P-256 key": {
+			Signer: func(t *testing.T) crypto.Signer {
+				priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+				require.NoError(t, err)
+				return priv
+			},
+			Header: signed.Header{
+				SignatureAlgorithm: signed.MLDSA44,
+				Timestamp:          time.Now().UTC(),
+			},
+			ErrAssertion: assert.Error,
+		},
+		"ECDSAWithSHA256 with ML-DSA-44 key": {
+			Signer: func(t *testing.T) crypto.Signer {
+				priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+				require.NoError(t, err)
+				return priv
+			},
+			Header: signed.Header{
+				SignatureAlgorithm: signed.ECDSAWithSHA256,
+				Timestamp:          time.Now().UTC(),
+			},
+			ErrAssertion: assert.Error,
+		},
+		"MLDSA44 with ML-DSA-65 key": {
+			Signer: func(t *testing.T) crypto.Signer {
+				priv, err := mldsa.GenerateKey(mldsa.MLDSA65())
+				require.NoError(t, err)
+				return priv
+			},
+			Header: signed.Header{
+				SignatureAlgorithm: signed.MLDSA44,
+				Timestamp:          time.Now().UTC(),
+			},
+			ErrAssertion: assert.Error,
 		},
 		"with associated data": {
 			Signer: func(t *testing.T) crypto.Signer {
@@ -299,6 +350,89 @@ func TestVerify(t *testing.T) {
 			},
 			ErrAssertion: assert.NoError,
 		},
+		"MLDSA44": {
+			Input: func(t *testing.T) (*cryptopb.SignedMessage, []byte, crypto.PublicKey) {
+				priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+				require.NoError(t, err)
+				hdr := signed.Header{
+					SignatureAlgorithm: signed.MLDSA44,
+					Metadata:           []byte("some metadata"),
+					Timestamp:          now,
+					VerificationKeyID:  []byte("some key id"),
+				}
+
+				s, err := signed.Sign(hdr, []byte("some body"), priv)
+				require.NoError(t, err)
+				return s, nil, priv.Public()
+			},
+			Message: &signed.Message{
+				Header: signed.Header{
+					SignatureAlgorithm: signed.MLDSA44,
+					Metadata:           []byte("some metadata"),
+					Timestamp:          now,
+					VerificationKeyID:  []byte("some key id"),
+				},
+				Body: []byte("some body"),
+			},
+			ErrAssertion: assert.NoError,
+		},
+		"MLDSA44 with associated data": {
+			Input: func(t *testing.T) (*cryptopb.SignedMessage, []byte, crypto.PublicKey) {
+				priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+				require.NoError(t, err)
+				hdr := signed.Header{
+					SignatureAlgorithm:   signed.MLDSA44,
+					Timestamp:            now,
+					AssociatedDataLength: 12,
+				}
+				data := []byte("not included")
+
+				s, err := signed.Sign(hdr, []byte("some body"), priv, data)
+				require.NoError(t, err)
+				return s, data, priv.Public()
+			},
+			Message: &signed.Message{
+				Header: signed.Header{
+					SignatureAlgorithm:   signed.MLDSA44,
+					Timestamp:            now,
+					AssociatedDataLength: 12,
+				},
+				Body: []byte("some body"),
+			},
+			ErrAssertion: assert.NoError,
+		},
+		"MLDSA44 wrong key": {
+			Input: func(t *testing.T) (*cryptopb.SignedMessage, []byte, crypto.PublicKey) {
+				priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+				require.NoError(t, err)
+				other, err := mldsa.GenerateKey(mldsa.MLDSA44())
+				require.NoError(t, err)
+				hdr := signed.Header{SignatureAlgorithm: signed.MLDSA44}
+
+				s, err := signed.Sign(hdr, []byte("some body"), priv)
+				require.NoError(t, err)
+				return s, nil, other.Public()
+			},
+			ErrAssertion: assert.Error,
+		},
+		"MLDSA44 header with P-256 key": {
+			Input: func(t *testing.T) (*cryptopb.SignedMessage, []byte, crypto.PublicKey) {
+				priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+				require.NoError(t, err)
+				s := signUnchecked(t, signed.MLDSA44, priv)
+				return s, nil, priv.Public()
+			},
+			ErrAssertion: assert.Error,
+		},
+		"ECDSAWithSHA256 header with ML-DSA-44 key": {
+			Input: func(t *testing.T) (*cryptopb.SignedMessage, []byte, crypto.PublicKey) {
+				priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+				require.NoError(t, err)
+				s := signUnchecked(t, signed.ECDSAWithSHA256, priv)
+				return s, nil, priv.Public()
+			},
+			ErrAssertion: assert.Error,
+		},
 		"with associated data": {
 			Input: func(t *testing.T) (*cryptopb.SignedMessage, []byte, crypto.PublicKey) {
 				priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -421,6 +555,15 @@ func TestComputeSignatureInput(t *testing.T) {
 			},
 			Expected: []byte("headerAndBodyAssociatedData"),
 		},
+		"MLDSA44": {
+			Algo:          signed.MLDSA44,
+			HeaderAndBody: []byte("headerAndBody"),
+			AssociatedData: [][]byte{
+				[]byte("Associated"),
+				[]byte("Data"),
+			},
+			Expected: []byte("headerAndBodyAssociatedData"),
+		},
 		"ECDSAWithSHA256": {
 			Algo:          signed.ECDSAWithSHA256,
 			HeaderAndBody: []byte("headerAndBody"),
@@ -465,5 +608,43 @@ func TestComputeSignatureInput(t *testing.T) {
 			in, _ := signed.ComputeSignatureInput(tc.Algo, tc.HeaderAndBody, tc.AssociatedData...)
 			assert.Equal(t, tc.Expected, in)
 		})
+	}
+}
+
+// signUnchecked creates a signed message with the given header algorithm,
+// without the check of signed.Sign that the algorithm matches the key. The
+// signature itself is valid for the key.
+func signUnchecked(t *testing.T, algo signed.SignatureAlgorithm,
+	signer crypto.Signer,
+) *cryptopb.SignedMessage {
+	pbAlgo := map[signed.SignatureAlgorithm]cryptopb.SignatureAlgorithm{
+		signed.ECDSAWithSHA256: cryptopb.SignatureAlgorithm_SIGNATURE_ALGORITHM_ECDSA_WITH_SHA256,
+		signed.ECDSAWithSHA384: cryptopb.SignatureAlgorithm_SIGNATURE_ALGORITHM_ECDSA_WITH_SHA384,
+		signed.ECDSAWithSHA512: cryptopb.SignatureAlgorithm_SIGNATURE_ALGORITHM_ECDSA_WITH_SHA512,
+		signed.MLDSA44:         cryptopb.SignatureAlgorithm_SIGNATURE_ALGORITHM_ML_DSA_44,
+	}[algo]
+	rawHdr, err := proto.Marshal(&cryptopb.Header{SignatureAlgorithm: pbAlgo})
+	require.NoError(t, err)
+	rawHdrAndBody, err := proto.Marshal(&cryptopb.HeaderAndBody{
+		Header: rawHdr,
+		Body:   []byte("some body"),
+	})
+	require.NoError(t, err)
+	// Sign the signature input as is, so that it also works for an input that
+	// is (or is not) pre-hashed for the other key type.
+	input, _ := signed.ComputeSignatureInput(algo, rawHdrAndBody)
+	var sig []byte
+	switch k := signer.(type) {
+	case *ecdsa.PrivateKey:
+		sig, err = ecdsa.SignASN1(rand.Reader, k, input)
+	case *mldsa.PrivateKey:
+		sig, err = k.Sign(nil, input, nil)
+	default:
+		require.FailNowf(t, "unsupported signer", "%T", signer)
+	}
+	require.NoError(t, err)
+	return &cryptopb.SignedMessage{
+		HeaderAndBody: rawHdrAndBody,
+		Signature:     sig,
 	}
 }

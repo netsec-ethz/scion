@@ -4,8 +4,6 @@ package protocol
 import (
 	"bytes"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	_ "crypto/sha1" // for crypto.SHA1
 	"crypto/x509"
@@ -17,6 +15,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/scionproto/scion/pkg/scrypto/algo"
 	"github.com/scionproto/scion/pkg/scrypto/cms/oid"
 )
 
@@ -647,7 +646,16 @@ func (sd *SignedData) AddSignerInfo(chain []*x509.Certificate, signer crypto.Sig
 	if err != nil {
 		return err
 	}
-	digestAlgorithmID := digestAlgorithmForPublicKey(signer.Public())
+	// The signing algorithm registry gives the digest algorithm of the signed
+	// attributes and the hash applied before signing (none for ML-DSA).
+	signingAlgo, err := algo.FromPublicKey(signer.Public())
+	if err != nil {
+		return fmt.Errorf("unsupported signer: %w", err)
+	}
+	digestAlgorithmID, err := digestAlgorithmForHash(signingAlgo.CMSDigest())
+	if err != nil {
+		return err
+	}
 
 	signatureAlgorithmOID, ok := oid.X509PublicKeyAndDigestAlgorithmToSignatureAlgorithm[cert.PublicKeyAlgorithm][digestAlgorithmID.Algorithm.String()] // nolint:lll
 	if !ok {
@@ -704,16 +712,15 @@ func (sd *SignedData) AddSignerInfo(chain []*x509.Certificate, signer crypto.Sig
 		return err
 	}
 
-	// Signature is over the marshaled signed attributes
+	// Signature is over the marshaled signed attributes. crypto.SignMessage
+	// hashes them first, unless the algorithm signs them directly (ML-DSA,
+	// RFC 9882).
 	sm, err := si.SignedAttrs.MarshaledForSigning()
 	if err != nil {
 		return err
 	}
-	smd := hash.New()
-	if _, errr := smd.Write(sm); errr != nil {
-		return errr
-	}
-	if si.Signature, err = signer.Sign(rand.Reader, smd.Sum(nil), hash); err != nil {
+	si.Signature, err = crypto.SignMessage(signer, rand.Reader, sm, signingAlgo.SignatureHash())
+	if err != nil {
 		return err
 	}
 	sd.AddDigestAlgorithm(si.DigestAlgorithm)
@@ -736,17 +743,17 @@ func sortAttributes(attrs ...Attribute) ([]Attribute, error) {
 
 // algorithmsForPublicKey takes an opinionated stance on what algorithms to use
 // for the given public key.
-func digestAlgorithmForPublicKey(pub crypto.PublicKey) pkix.AlgorithmIdentifier {
-	if ecPub, ok := pub.(*ecdsa.PublicKey); ok {
-		switch ecPub.Curve {
-		case elliptic.P384():
-			return pkix.AlgorithmIdentifier{Algorithm: oid.DigestAlgorithmSHA384}
-		case elliptic.P521():
-			return pkix.AlgorithmIdentifier{Algorithm: oid.DigestAlgorithmSHA512}
-		}
+func digestAlgorithmForHash(h crypto.Hash) (pkix.AlgorithmIdentifier, error) {
+	switch h {
+	case crypto.SHA256:
+		return pkix.AlgorithmIdentifier{Algorithm: oid.DigestAlgorithmSHA256}, nil
+	case crypto.SHA384:
+		return pkix.AlgorithmIdentifier{Algorithm: oid.DigestAlgorithmSHA384}, nil
+	case crypto.SHA512:
+		return pkix.AlgorithmIdentifier{Algorithm: oid.DigestAlgorithmSHA512}, nil
+	default:
+		return pkix.AlgorithmIdentifier{}, fmt.Errorf("unsupported digest algorithm: %v", h)
 	}
-
-	return pkix.AlgorithmIdentifier{Algorithm: oid.DigestAlgorithmSHA256}
 }
 
 // ClearCertificates removes all certificates.

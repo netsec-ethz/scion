@@ -29,6 +29,9 @@ enum SignatureAlgorithm {
     SIGNATURE_ALGORITHM_ECDSA_WITH_SHA384 = 2;
     // ECDS with SHA512.
     SIGNATURE_ALGORITHM_ECDSA_WITH_SHA512 = 3;
+    // Pure ML-DSA-44 (FIPS 204), with an empty context string. The message is
+    // signed directly, without pre-hashing.
+    SIGNATURE_ALGORITHM_ML_DSA_44 = 4;
 }
 
 message SignedMessage {

@@ -18,6 +18,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/x509"
@@ -77,8 +78,10 @@ func (ca CAPolicy) CreateChain(csr *x509.CertificateRequest) ([]*x509.Certificat
 	}
 
 	// x509 stdlib selects the appropriate signature algorithm based on the curve.
+	// ForceECDSAWithSHA512 only applies to ECDSA CA keys.
 	var signatureAlgo x509.SignatureAlgorithm
-	if ca.ForceECDSAWithSHA512 {
+	_, isECDSA := ca.Signer.Public().(*ecdsa.PublicKey)
+	if ca.ForceECDSAWithSHA512 && isECDSA {
 		signatureAlgo = x509.ECDSAWithSHA512
 	}
 	tmpl := &x509.Certificate{
@@ -134,6 +137,10 @@ func SubjectKeyID(pub crypto.PublicKey) ([]byte, error) {
 		// SA1019: fix later (https://github.com/scionproto/scion/issues/4777).
 		//nolint:staticcheck
 		skid := sha1.Sum(elliptic.Marshal(k.Curve, k.X, k.Y))
+		return skid[:], nil
+	case *mldsa.PublicKey:
+		// The subjectPublicKey of an ML-DSA key is the raw public key (RFC 9881).
+		skid := sha1.Sum(k.Bytes())
 		return skid[:], nil
 	default:
 		return nil, serrors.New("not supported")
