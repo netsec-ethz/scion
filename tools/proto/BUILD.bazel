@@ -7,5 +7,8 @@ go_proto_compiler(
     plugin = "@com_connectrpc_connect//cmd/protoc-gen-connect-go:protoc-gen-connect-go",
     suffix = ".connect.go",
     visibility = ["//visibility:public"],
-    deps = ["@com_connectrpc_connect//:go_default_library"],
+    deps = [
+        "@com_connectrpc_connect//:go_default_library",
+        "@org_golang_google_protobuf//types/known/emptypb:go_default_library",
+    ],
 )
