@@ -16,7 +16,6 @@ package cppki_test
 
 import (
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/pem"
 	"os"
@@ -107,10 +106,9 @@ func TestDecodeEncodedTRCv2(t *testing.T) {
 // [0] and [1] are skipped, [2] is mandatory, and nothing may follow it. It
 // also checks that the votes must have the syntax of their version.
 func TestDecodeTRCOptionalFields(t *testing.T) {
-	v1 := newV2TRC(t)
-	v1.Version = 1
+	v1 := newBaseTRC(t)
+	v1.ID.Serial = 2
 	v1.Votes = [][]int{{1}, {2}}
-	v1.SignatureAlgorithms = nil
 	rawV1, err := v1.Encode()
 	require.NoError(t, err)
 	rawV2, err := newV2TRC(t).Encode()
@@ -225,50 +223,16 @@ func TestDecodeTRCv2UnknownAlgorithm(t *testing.T) {
 	assert.Equal(t, "FUTURE-ALGORITHM", dec.SignatureAlgorithms[2].Name)
 }
 
-// newV2TRC returns a v2 TRC update with an unknown algorithm. It uses one
-// certificate per type, so that it is valid with the rules of v1.
+// newV2TRC returns a v2 TRC update with an unknown algorithm. Its votes are
+// not checked against a predecessor.
 func newV2TRC(t *testing.T) *cppki.TRC {
 	t.Helper()
-	regularCrt := loadCert(t, "./testdata/regular-voting.crt")
-	ecdsa, err := cppki.NewTRCSignatureAlgorithm(algo.ECDSAP256)
-	require.NoError(t, err)
-	mldsa, err := cppki.NewTRCSignatureAlgorithm(algo.MLDSA44)
-	require.NoError(t, err)
-	unknownKey, err := asn1.Marshal(pkix.AlgorithmIdentifier{
-		Algorithm: asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 55324, 42},
-	})
-	require.NoError(t, err)
-	return &cppki.TRC{
-		Version: 2,
-		ID: cppki.TRCID{
-			ISD:    1,
-			Base:   3,
-			Serial: 4,
-		},
-		Validity: cppki.Validity{
-			NotBefore: regularCrt.NotBefore.Add(time.Hour),
-			NotAfter:  regularCrt.NotAfter.Add(-time.Hour),
-		},
-		GracePeriod:  10 * time.Hour,
-		NoTrustReset: false,
-		Votes:        [][]int{{1, 2, 3}, {4, 5, 6}},
-		Quorum:       1,
-		CoreASes: []addr.AS{
-			addr.MustParseAS("ff00:0:110"),
-			addr.MustParseAS("ff00:0:120"),
-		},
-		AuthoritativeASes: []addr.AS{addr.MustParseAS("ff00:0:110")},
-		Description:       "This is a testing ISD",
-		Certificates: []*x509.Certificate{
-			loadCert(t, "./testdata/sensitive-voting.crt"),
-			regularCrt,
-		},
-		SignatureAlgorithms: []cppki.TRCSignatureAlgorithm{
-			ecdsa,
-			mldsa,
-			{Name: "FUTURE-ALGORITHM", RawKeyAlgorithm: unknownKey, Algorithm: algo.Unknown},
-		},
-	}
+	algs := []algo.Algorithm{algo.ECDSAP256, algo.MLDSA44, algo.Unknown}
+	trc, _ := newV2BaseTRC(t, algs, "voter-a", "voter-b")
+	trc.ID = cppki.TRCID{ISD: 1, Base: 3, Serial: 4}
+	trc.GracePeriod = 10 * time.Hour
+	trc.Votes = [][]int{{1, 2, 3}, {4, 5, 6}}
+	return trc
 }
 
 // splitPayload returns the fields of an encoded TRC payload.

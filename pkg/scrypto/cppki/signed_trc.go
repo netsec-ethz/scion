@@ -109,7 +109,7 @@ func (s *SignedTRC) verifyBase() error {
 	if err := s.TRC.Validate(); err != nil {
 		return err
 	}
-	certs, err := classifyCerts(s.TRC.Certificates)
+	certs, err := s.TRC.classifyCerts()
 	if err != nil {
 		return err
 	}

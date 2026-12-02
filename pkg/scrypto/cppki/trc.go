@@ -177,18 +177,31 @@ func (trc *TRC) Validate() error {
 	if err := validateASSequence(trc.AuthoritativeASes); err != nil {
 		return serrors.WrapNoStack("error", err, "field", "authoritativeASes")
 	}
-	cl, err := classifyCerts(trc.Certificates)
+	if trc.Version == 2 {
+		if err := trc.validateSignatureAlgorithms(); err != nil {
+			return err
+		}
+	}
+	cl, err := trc.classifyCerts()
 	if err != nil {
 		return err
 	}
-	if len(cl.Sensitive) < trc.Quorum {
+	// In v1, every voting certificate is a voter. In v2, a voter has one
+	// certificate of its type per signature algorithm.
+	sensitive, regular := len(cl.Sensitive), len(cl.Regular)
+	if trc.Version == 2 {
+		if sensitive, regular, err = trc.countVoters(cl); err != nil {
+			return err
+		}
+	}
+	if sensitive < trc.Quorum {
 		return serrors.JoinNoStack(ErrNotEnoughVoters, nil,
-			"sensitive_voters", len(cl.Sensitive), "quorum", trc.Quorum)
+			"sensitive_voters", sensitive, "quorum", trc.Quorum)
 
 	}
-	if len(cl.Regular) < trc.Quorum {
+	if regular < trc.Quorum {
 		return serrors.JoinNoStack(ErrNotEnoughVoters, nil,
-			"regular_voters", len(cl.Regular), "quorum", trc.Quorum)
+			"regular_voters", regular, "quorum", trc.Quorum)
 
 	}
 	// Check all certificates for this ISD.
@@ -221,10 +234,13 @@ func (trc *TRC) Validate() error {
 			}
 		}
 	}
-	// Check that subjects are unique in the respective categories.
-	for _, m := range []map[int]*x509.Certificate{cl.Sensitive, cl.Regular, cl.Root} {
-		if err := uniqueSubject(m); err != nil {
-			return err
+	// Check that subjects are unique in the respective categories, per key
+	// algorithm in a v2 TRC.
+	for _, m := range []certMap{cl.Sensitive, cl.Regular, cl.Root} {
+		for _, group := range cl.byAlgorithm(m) {
+			if err := uniqueSubject(group); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -232,7 +248,7 @@ func (trc *TRC) Validate() error {
 
 // RootCerts returns all CP root certificates in this TRC.
 func (trc *TRC) RootCerts() ([]*x509.Certificate, error) {
-	c, err := classifyCerts(trc.Certificates)
+	c, err := trc.classifyCerts()
 	if err != nil {
 		return nil, err
 	}
@@ -326,11 +342,11 @@ func (trc *TRC) ValidateUpdate(predecessor *TRC) (Update, error) {
 		return Update{}, serrors.New("number of votes smaller than quorum",
 			"quorum", predecessor.Quorum, "votes", len(trc.Votes))
 	}
-	predCerts, err := classifyCerts(predecessor.Certificates)
+	predCerts, err := predecessor.classifyCerts()
 	if err != nil {
 		return Update{}, serrors.Wrap("classifying certificates in predecessor", err)
 	}
-	thisCerts, err := classifyCerts(trc.Certificates)
+	thisCerts, err := trc.classifyCerts()
 	if err != nil {
 		return Update{}, serrors.Wrap("classifying certificates", err)
 	}
@@ -484,16 +500,41 @@ type classified struct {
 	Sensitive certMap
 	Regular   certMap
 	Root      certMap
+	// Algorithms maps the index of each certificate to the index of its key
+	// algorithm in the signature algorithms of a v2 TRC. It is nil for a v1
+	// TRC. For example, with the signature algorithms
+	//
+	//	0: ECDSA-P256
+	//	1: ML-DSA-44
+	//
+	// and the certificates
+	//
+	//	0: sensitive voting, ECDSA-P256 key
+	//	1: regular voting,   ECDSA-P256 key
+	//	2: sensitive voting, ML-DSA-44 key
+	//	3: regular voting,   ML-DSA-44 key
+	//
+	// Algorithms is {0: 0, 1: 0, 2: 1, 3: 1}.
+	Algorithms map[int]int
 }
 
-func classifyCerts(certs []*x509.Certificate) (classified, error) {
+func (trc *TRC) classifyCerts() (classified, error) {
 	c := classified{
 		Sensitive: make(certMap),
 		Regular:   make(certMap),
 		Root:      make(certMap),
 	}
-	for i, cert := range certs {
-		ct, err := ValidateCert(cert)
+	if trc.Version == 2 {
+		algs, err := trc.certAlgorithms()
+		if err != nil {
+			return classified{}, err
+		}
+		c.Algorithms = algs
+	}
+	for i, cert := range trc.Certificates {
+		knownKey := c.Algorithms == nil ||
+			trc.SignatureAlgorithms[c.Algorithms[i]].Algorithm != algo.Unknown
+		ct, err := validateTRCCert(cert, knownKey)
 		if err != nil {
 			return classified{}, serrors.JoinNoStack(ErrUnclassifiedCertificate, nil, "index", i)
 		}
